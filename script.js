@@ -11,8 +11,15 @@ const KEYS = {
     tasks: "academicTasks",
     reflections: "wellnestReflections",
     legacyReflection: "weeklyReflection",
-    care: "wellnestCareDone"
+    care: "wellnestCareDone",
+    lastExport: "wellnestLastExport"
 };
+
+const BACKUP_VERSION = 1;
+const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
+const WORKLOADS = ["Low", "Medium", "High"];
+const TASK_TYPES = ["Assignment", "Exam", "Project", "Presentation"];
 
 const MOODS = {
     5: { emoji: "😄", label: "Great" },
@@ -33,7 +40,8 @@ const PAGES = {
     academic:   { title: () => "Academic Tracker", subtitle: "Keep track of deadlines and the pressure they bring." },
     selfcare:   { title: () => "Self Care", subtitle: "A small step for you today 🌱" },
     reflection: { title: () => "Weekly Reflection", subtitle: "Look back on your week with kindness." },
-    resources:  { title: () => "Resources", subtitle: "Support is available whenever you need it." }
+    resources:  { title: () => "Resources", subtitle: "Support is available whenever you need it." },
+    backup:     { title: () => "Data & Backup", subtitle: "Save your data to a file on your device, or restore it." }
 };
 
 const FACTOR_TIPS = {
@@ -113,6 +121,12 @@ function toast(msg) {
 }
 
 // ---------- Data access ----------
+const clamp = (n, min, max, fb) => {
+    n = Number(n);
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fb;
+};
+const clip = (v, n) => String(v ?? "").slice(0, n);
+
 function normalizeEntry(e) {
     let score = Number(e.moodScore);
     if (!score) {
@@ -128,11 +142,11 @@ function normalizeEntry(e) {
     return {
         id: e.id || uid(),
         date: iso,
-        moodScore: score,
-        stress: Number(e.stress) || 3,
-        energy: Number(e.energy) || 3,
-        sleep: Number(e.sleep) || 0,
-        journal: e.journal || ""
+        moodScore: Math.round(clamp(score, 1, 5, 3)),
+        stress: Math.round(clamp(e.stress, 1, 5, 3)),
+        energy: Math.round(clamp(e.energy, 1, 5, 3)),
+        sleep: clamp(e.sleep, 0, 24, 0),
+        journal: clip(e.journal, 2000)
     };
 }
 
@@ -143,23 +157,34 @@ function getHistory() {
         .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-const getFactors = () => {
-    const raw = load(KEYS.factors, []);
-    return (Array.isArray(raw) ? raw : []).map(f =>
-        typeof f === "string" ? { factor: f } : f
-    );
-};
+function normalizeFactor(f) {
+    if (typeof f === "string") f = { factor: f };
+    return {
+        id: f.id || uid(),
+        factor: clip(f.factor, 40),
+        feeling: clip(f.feeling, 30),
+        date: ISO_RE.test(f.date) ? f.date : todayISO()
+    };
+}
+
+function normalizeTask(t) {
+    return {
+        id: t.id || uid(),
+        name: clip(t.name || "Untitled", 80),
+        type: TASK_TYPES.includes(t.type) ? t.type : "Assignment",
+        deadline: ISO_RE.test(t.deadline) ? t.deadline : todayISO(),
+        workload: WORKLOADS.includes(t.workload) ? t.workload : "Low",
+        done: !!t.done
+    };
+}
+
+const asArray = v => (Array.isArray(v) ? v : []);
+const isObj = v => v && typeof v === "object" && !Array.isArray(v);
+
+const getFactors = () => asArray(load(KEYS.factors, [])).map(normalizeFactor);
 
 function getTasks() {
-    const raw = load(KEYS.tasks, []);
-    return (Array.isArray(raw) ? raw : []).map(t => ({
-        id: t.id || uid(),
-        name: t.name || "Untitled",
-        type: t.type || "Assignment",
-        deadline: t.deadline || todayISO(),
-        workload: t.workload || "Low",
-        done: !!t.done
-    }));
+    return asArray(load(KEYS.tasks, [])).filter(isObj).map(normalizeTask);
 }
 
 function getReflections() {
@@ -171,6 +196,7 @@ function migrateLegacy() {
     // simpan versi yang sudah dinormalisasi sekali saja
     if (localStorage.getItem(KEYS.history)) save(KEYS.history, getHistory());
     if (localStorage.getItem(KEYS.tasks)) save(KEYS.tasks, getTasks());
+    if (localStorage.getItem(KEYS.factors)) save(KEYS.factors, getFactors());
 
     const old = localStorage.getItem(KEYS.legacyReflection);
     if (old && old.trim() && getReflections().length === 0) {
@@ -317,6 +343,11 @@ function renderDashboard() {
         ? "You've checked in today. You can update it anytime."
         : "Take a moment to check in with yourself. Your well-being matters.";
     $("checkinNotice").hidden = !doneToday;
+
+    const hasData = history.length + getTasks().length + getFactors().length + getReflections().length > 0;
+    const last = load(KEYS.lastExport, null);
+    const stale = !last || (Date.now() - new Date(last).getTime()) > 7 * 86400000;
+    $("backupReminder").hidden = !(hasData && stale);
 }
 
 // =========================
@@ -419,7 +450,7 @@ $("analyzeBtn").addEventListener("click", () => {
     $("analysisCard").hidden = false;
 
     const factors = getFactors();
-    factors.push({ factor, feeling, date: todayISO() });
+    factors.push({ id: uid(), factor, feeling, date: todayISO() });
     save(KEYS.factors, factors);
     toast("Added to your Stress Map");
     renderStressMap();
@@ -678,6 +709,159 @@ $("reflectionList").addEventListener("click", e => {
 });
 
 // =========================
+// DATA & BACKUP (file JSON di perangkat pengguna)
+// =========================
+function buildBackup() {
+    return {
+        app: "wellnest",
+        version: BACKUP_VERSION,
+        exportedAt: new Date().toISOString(),
+        data: {
+            checkins: getHistory(),
+            stressFactors: getFactors(),
+            academicTasks: getTasks(),
+            weeklyReflections: getReflections(),
+            selfCare: load(KEYS.care, {})
+        }
+    };
+}
+
+function renderBackup() {
+    const b = buildBackup().data;
+    $("dataSummary").innerHTML = [
+        [b.checkins.length, "check-ins"],
+        [b.academicTasks.length, "academic tasks"],
+        [b.stressFactors.length, "stress map entries"],
+        [b.weeklyReflections.length, "reflections"]
+    ].map(([n, l]) => `<li><strong>${n}</strong>${l}</li>`).join("");
+
+    const last = load(KEYS.lastExport, null);
+    $("lastExport").textContent = last
+        ? "Last export: " + new Date(last).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })
+        : "You haven't exported a backup yet.";
+}
+
+$("exportBtn").addEventListener("click", () => {
+    const payload = buildBackup();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `wellnest-backup-${todayISO()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    save(KEYS.lastExport, payload.exportedAt);
+    toast("✅ Backup file downloaded");
+    renderBackup();
+    renderDashboard();
+});
+
+function parseBackup(text) {
+    let obj;
+    try { obj = JSON.parse(text); }
+    catch (e) { throw new Error("This file is not valid JSON."); }
+
+    if (!isObj(obj) || obj.app !== "wellnest" || !isObj(obj.data)) {
+        throw new Error("This is not a Wellnest backup file.");
+    }
+    if (Number(obj.version) > BACKUP_VERSION) {
+        throw new Error("This backup was made by a newer version of Wellnest.");
+    }
+
+    const d = obj.data;
+    let skipped = 0;
+    const keep = (list, validate, normalize) => asArray(list).reduce((out, item) => {
+        if (isObj(item) && validate(item)) out.push(normalize(item)); else skipped++;
+        return out;
+    }, []);
+
+    const care = isObj(d.selfCare) && ISO_RE.test(d.selfCare.date)
+        ? { date: d.selfCare.date, ids: asArray(d.selfCare.ids).map(String).slice(0, 20) }
+        : {};
+
+    const result = {
+        checkins: keep(d.checkins, e => ISO_RE.test(e.date), normalizeEntry),
+        stressFactors: keep(d.stressFactors, f => typeof f.factor === "string" && f.factor in FACTOR_TIPS, normalizeFactor),
+        academicTasks: keep(d.academicTasks, t => typeof t.name === "string" && ISO_RE.test(t.deadline), normalizeTask),
+        weeklyReflections: keep(d.weeklyReflections, r => typeof r.text === "string" && r.text.trim() !== "",
+            r => ({ id: r.id || uid(), date: ISO_RE.test(r.date) ? r.date : todayISO(), text: clip(r.text, 5000) })),
+        care
+    };
+    result.skipped = skipped;   // dihitung setelah semua daftar diproses
+    return result;
+}
+
+const mergeById = (current, incoming) => {
+    const map = new Map(current.map(x => [x.id, x]));
+    incoming.forEach(x => map.set(x.id, x));
+    return [...map.values()];
+};
+
+function setImportMsg(text, cls) {
+    const el = $("importMsg");
+    el.textContent = text;
+    el.className = "import-msg " + (cls || "");
+}
+
+$("importBtn").addEventListener("click", async () => {
+    const file = $("importFile").files[0];
+    if (!file) { setImportMsg("Please choose a backup file first.", "error"); return; }
+    if (file.size > MAX_IMPORT_BYTES) { setImportMsg("File is too large (max 5 MB).", "error"); return; }
+
+    let parsed;
+    try {
+        parsed = parseBackup(await file.text());
+    } catch (err) {
+        setImportMsg("⚠️ " + err.message, "error");
+        return;
+    }
+
+    const replace = document.querySelector('input[name="importMode"]:checked').value === "replace";
+    if (replace && !confirm("Replace ALL current data with the backup? This cannot be undone.")) return;
+
+    let checkins, factors, tasks, reflections;
+    if (replace) {
+        checkins = parsed.checkins;
+        factors = parsed.stressFactors;
+        tasks = parsed.academicTasks;
+        reflections = parsed.weeklyReflections;
+        save(KEYS.care, parsed.care);
+    } else {
+        // check-in digabung per tanggal (data backup menang jika tanggalnya sama)
+        const byDate = new Map(getHistory().map(h => [h.date, h]));
+        parsed.checkins.forEach(h => byDate.set(h.date, { ...h, id: byDate.get(h.date)?.id || h.id }));
+        checkins = [...byDate.values()];
+        factors = mergeById(getFactors(), parsed.stressFactors);
+        tasks = mergeById(getTasks(), parsed.academicTasks);
+        reflections = mergeById(getReflections(), parsed.weeklyReflections);
+    }
+
+    const ok = save(KEYS.history, checkins) && save(KEYS.factors, factors) &&
+               save(KEYS.tasks, tasks) && save(KEYS.reflections, reflections);
+    if (!ok) return;
+
+    $("importFile").value = "";
+    setImportMsg(
+        `✅ Imported ${parsed.checkins.length} check-ins, ${parsed.academicTasks.length} tasks, ` +
+        `${parsed.stressFactors.length} stress entries and ${parsed.weeklyReflections.length} reflections` +
+        (parsed.skipped ? ` (${parsed.skipped} invalid entries skipped).` : "."), "ok");
+    toast("Data imported");
+    renderAll();
+});
+
+$("resetAll").addEventListener("click", () => {
+    if (!confirm("Delete ALL Wellnest data from this browser? This cannot be undone.")) return;
+    if (!confirm("Are you absolutely sure? Consider exporting a backup first.")) return;
+    Object.values(KEYS).forEach(k => localStorage.removeItem(k));
+    setImportMsg("", "");
+    toast("All data deleted");
+    renderAll();
+});
+
+// =========================
 // RENDER ALL + INIT
 // =========================
 function renderAll() {
@@ -689,6 +873,7 @@ function renderAll() {
     renderTasks();
     generateSelfCare();
     renderReflections();
+    renderBackup();
 }
 
 migrateLegacy();

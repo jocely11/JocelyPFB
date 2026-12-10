@@ -39,6 +39,7 @@
                 <li><a class="menu-link" href="#selfcare" data-target="selfcare">🌿 Self Care</a></li>
                 <li><a class="menu-link" href="#reflection" data-target="reflection">✨ Reflection</a></li>
                 <li><a class="menu-link" href="#resources" data-target="resources">📖 Resources</a></li>
+                <li><a class="menu-link" href="#backup" data-target="backup">💾 Data &amp; Backup</a></li>
             </ul>
         </nav>
 
@@ -58,6 +59,10 @@
 
         <!-- ================= HOME ================= -->
         <section id="home" class="page-section" aria-labelledby="pageTitle">
+
+            <p class="notice" id="backupReminder" hidden>
+                💾 Your data is stored only in this browser. <a href="#backup">Save a backup file →</a>
+            </p>
 
             <div class="hero-grid">
 
@@ -139,7 +144,7 @@
                 <input type="range" min="1" max="5" value="3" id="energy">
 
                 <label for="sleep">Hours Slept</label>
-                <input type="number" id="sleep" min="0" max="24" step="0.5" placeholder="e.g. 7.5" inputmode="decimal">
+                <input type="number" id="sleep" min="0" max="24" step="0.5" value="8" inputmode="decimal">
                 <p class="field-error" id="sleepError" role="alert" hidden>Please enter hours slept (0–24).</p>
 
                 <label for="journal">What happened today?</label>
@@ -335,6 +340,40 @@
                     </ul>
                 </details>
 
+            </div>
+
+        </section>
+
+        <!-- ================= DATA & BACKUP ================= -->
+        <section id="backup" class="page-section" aria-labelledby="pageTitle">
+
+            <div class="card">
+                <h2>Your data on this device</h2>
+                <p class="muted">Wellnest keeps everything in this browser only. Export a JSON file to keep a copy on your device, or to move your data to another device.</p>
+                <ul class="data-summary" id="dataSummary"></ul>
+                <p class="muted" id="lastExport"></p>
+                <button type="button" class="primary-btn" id="exportBtn">⬇️ Export data (.json)</button>
+            </div>
+
+            <div class="card">
+                <h2>Import from a backup</h2>
+                <label for="importFile">Backup file (.json)</label>
+                <input type="file" id="importFile" accept=".json,application/json">
+
+                <fieldset class="radio-group">
+                    <legend>How should it be imported?</legend>
+                    <label class="radio"><input type="radio" name="importMode" value="merge" checked> Merge with my current data</label>
+                    <label class="radio"><input type="radio" name="importMode" value="replace"> Replace all current data</label>
+                </fieldset>
+
+                <button type="button" class="primary-btn" id="importBtn">⬆️ Import data</button>
+                <p class="import-msg" id="importMsg" role="status"></p>
+            </div>
+
+            <div class="card danger-zone">
+                <h2>Delete all data</h2>
+                <p class="muted">Removes every check-in, task, reflection and setting from this browser. Export a backup first if you may need it later.</p>
+                <button type="button" class="danger-btn" id="resetAll">Delete all data</button>
             </div>
 
         </section>

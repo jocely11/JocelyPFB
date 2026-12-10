@@ -857,3 +857,54 @@ output{ color:var(--primary); font-weight:700; }
 
     .mood-container{ flex-direction:column; }
 }
+
+/* =========================
+   DATA & BACKUP
+========================= */
+.data-summary{
+    list-style:none;
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(180px,1fr));
+    gap:10px;
+    margin:15px 0;
+}
+.data-summary li{
+    background:#f7f9fc;
+    border-radius:14px;
+    padding:12px 16px;
+    color:var(--text-light);
+}
+.data-summary strong{ color:var(--primary); font-size:1.2rem; margin-right:6px; }
+
+input[type="file"]{ padding:10px; background:#f7f9fc; }
+
+.radio-group{ border:none; margin:5px 0 20px; }
+.radio-group legend{ font-weight:600; margin-bottom:6px; }
+.radio{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    font-weight:400;
+    margin:8px 0;
+    cursor:pointer;
+}
+.radio input{ width:auto; margin:0; accent-color:var(--primary); }
+
+.import-msg{ margin-top:14px; line-height:1.6; }
+.import-msg.ok{ color:var(--ok); }
+.import-msg.error{ color:var(--danger); }
+
+.danger-zone{ border:1px solid #ffd2d2; }
+.danger-btn{
+    background:var(--danger);
+    color:#fff;
+    border:none;
+    border-radius:50px;
+    padding:12px 24px;
+    font-size:15px;
+    cursor:pointer;
+    margin-top:10px;
+}
+.danger-btn:hover{ opacity:.9; }
+
+#lastExport{ margin-bottom:15px; }
